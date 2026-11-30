@@ -735,7 +735,7 @@ function seasonBody(mode, rng, w, trace, upto, AN) {
     h2h = S.h2h ? applyHeadToHead(ranked, rec, score, rl) : {};
     rk = {}; ranked.forEach((id, k) => rk[id] = k + 1);
   }
-  // 12-team field: five highest-ranked conference champions + seven at-large, seeded straight by ranking
+  // 12-team field: the four Power Four champions, the highest-ranked Group of Six team and seven at-large, seeded straight by ranking
   const { auto, seeds } = pickField(ranked, rk, champSet);
   const bracket = playBracket(seeds, mode, rng);
   return { rec, st, ccg, champs, champSet, sor, rl, score, ranked, rk, h2h, obs, auto: new Set(auto), seeds, bracket };
@@ -750,8 +750,22 @@ function rankingAsOf(rec, obs, w) {
   const { auto, seeds } = pickField(ranked, rk, champSet);
   return { rec, sor, rl, score, ranked, rk, h2h, champs, champSet, auto: new Set(auto), seeds, partial: true };
 }
+// 2026–27 rules: automatic bids go to the four Power Four champions and to the highest-ranked Group of Six team,
+// champion or not. Under Notre Dame's agreement with the CFP, Notre Dame is in whenever it is ranked in the top 12:
+// a lower-ranked Group of Six team can't take its place.
+const P4 = new Set(D.conferences.filter(c => ['acc', 'big10', 'big12', 'sec'].includes(c.abbr)).map(c => c.id));
+const ND_ID = (D.teams.find(t => t.abbr === 'ND' && t.conf === IND) || {}).id;
 function pickField(ranked, rk, champSet) {
-  const auto = [...champSet].sort((a, b) => rk[a] - rk[b]).slice(0, 5);
+  const auto = [...champSet].filter(id => P4.has(T[id].conf));
+  let g6 = ranked.find(id => !P4.has(T[id].conf) && T[id].conf !== IND);
+  if (g6 && ND_ID && rk[ND_ID] <= 12 && rk[g6] > rk[ND_ID]) {
+    // Would Notre Dame be squeezed out by this lower-ranked G6 team? Then the G6 team loses the guaranteed spot.
+    const trial = new Set([...auto, g6]);
+    for (const id of ranked) { if (trial.size >= 12) break; trial.add(id); }
+    if (!trial.has(ND_ID)) g6 = null;
+  }
+  if (g6) auto.push(g6);
+  auto.sort((a, b) => rk[a] - rk[b]);
   const field = new Set(auto);
   for (const id of ranked) { if (field.size >= 12) break; field.add(id); }
   return { auto, seeds: [...field].sort((a, b) => rk[a] - rk[b]) };
@@ -1370,7 +1384,7 @@ function renderTitle() {
     return `<section class="card tg"><h3>${esc(c.name.replace(' Conference', ''))} title game ${bid}</h3>${btn(m.a, pa)}${btn(m.b, 1 - pa)}</section>`;
   }).join('');
   return `<h2>Conference championship games</h2>
-    <p class="lede">Matchups follow your projected standings, so they change when you change regular-season picks. Pick a winner here or let the favorite win. The five highest-ranked champions get automatic playoff bids.</p>
+    <p class="lede">Matchups follow your projected standings, so they change when you change regular-season picks. Pick a winner here or let the favorite win. The four Power Four champions get automatic playoff bids, along with the highest-ranked Group of Six team, champion or not.</p>
     <div class="cards">${cards}</div>`;
 }
 
@@ -1603,7 +1617,7 @@ function renderPlayoff() {
   const atLarge = P.seeds.filter(id => !P.auto.has(id));
   const lastIn = [...atLarge].sort((a, b) => P.rk[b] - P.rk[a]).slice(0, 4);
   return `<h2>Your 12-team bracket</h2>
-    <p class="lede">Seeds 1–4 get byes and seeds 5–8 host first-round games on campus. Teams are seeded straight by ranking, and the five highest-ranked conference champions are guaranteed a spot. Tap a team to advance it.</p>
+    <p class="lede">Seeds 1–4 get byes and seeds 5–8 host first-round games on campus. Teams are seeded straight by ranking, and the four Power Four champions and the highest-ranked Group of Six team are guaranteed a spot (Notre Dame is in whenever it is ranked in the top 12). Tap a team to advance it.</p>
     <div class="scroll"><div class="bracket">
       ${col('First round', ['R1D', 'R1A', 'R1C', 'R1B'])}${col('Quarterfinals', ['QF1', 'QF4', 'QF2', 'QF3'])}${col('Semifinals', ['SF1', 'SF2'])}${col('National championship', ['F'])}
     </div></div>
