@@ -361,7 +361,10 @@ const SD = 14, H2H_GAP = 0.5; // ranking-score units; roughly ten spots near the
 // weight, these were fit on Oct 21, 2026 so the simulated playoff odds match ESPN's FPI playoff odds as closely as
 // possible (average gap 2.4 points per contender, from 3.5) using FPI game odds. A heavier second-loss cost made
 // the match worse, so it stays at 0. lossCost is what each team's losses cost it.
-const CM = { lossW: 0.1, loss2W: 0, loss3W: 0, champB: 0.1 };
+// ccgL is a title-game loser's drop: the flat cost of a loss without the résumé hit. In the 12-team era (2024–25),
+// title-game losers fell 1–2 spots on average and only behind the winner or an idle team right below them, so the
+// drop is set to the typical score gap between neighbors in the No. 5–20 range (0.06): about one spot.
+const CM = { lossW: 0.1, loss2W: 0, loss3W: 0, champB: 0.1, ccgL: 0.06 };
 const DEFAULT_W = 15, MODEL_VERSION = 2;
 const lossCost = l => CM.lossW * l + CM.loss2W * Math.max(0, l - 1) + CM.loss3W * Math.max(0, l - 2);
 const STORE = 'cfb-playoff-picture-2026';
@@ -718,15 +721,16 @@ function seasonBody(mode, rng, w, trace, upto, AN) {
     champs[c.id] = win;
     addResult(rec, { home: hi, away: lo, neutral: true }, win === hi, false);
     rec[hi].res[rec[hi].res.length - 1].ccg = rec[lo].res[rec[lo].res.length - 1].ccg = true;
-    if (AN) credit(win, win === hi ? lo : hi, true, { neutral: true }, 0); // title-game losers aren't charged
+    if (AN) credit(win, win === hi ? lo : hi, true, { neutral: true }, 0); // a title-game loss doesn't hit the résumé
   }
   const champSet = new Set(Object.values(champs));
+  const ccgLost = {}; Object.values(ccg).forEach(m => ccgLost[m.win === m.a ? m.b : m.a] = true);
   let { sor, rl, score, ranked, rk, h2h } = rankTeams(rec, obs, w, champSet, !!AN);
   if (AN) {
     const wp = w / 100;
     score = {};
     FBS.forEach(i => score[i] = AN.anchor[i] + wp * obs[i] / POW_SD + (1 - wp) * dSor[i] / AN.ssdA
-      - (lossCost(AN.rlA[i] + dL[i]) - lossCost(AN.rlA[i])) + (champSet.has(i) ? CM.champB : 0));
+      - (lossCost(AN.rlA[i] + dL[i]) - lossCost(AN.rlA[i])) + (champSet.has(i) ? CM.champB : 0) - (ccgLost[i] ? CM.ccgL : 0));
     ranked = [...FBS].sort((a, b) => score[b] - score[a]);
     h2h = S.h2h ? applyHeadToHead(ranked, rec, score, rl) : {};
     rk = {}; ranked.forEach((id, k) => rk[id] = k + 1);
@@ -752,8 +756,8 @@ function pickField(ranked, rk, champSet) {
   for (const id of ranked) { if (field.size >= 12) break; field.add(id); }
   return { auto, seeds: [...field].sort((a, b) => rk[a] - rk[b]) };
 }
-// committee-style ranking: blend of power rating and strength of record, less a cost per loss. A conference
-// title game can only help: the winner banks the win and the champion's bump, and the loser isn't charged.
+// committee-style ranking: blend of power rating and strength of record, less a cost per loss. In a conference
+// title game the winner banks the win and the champion's bump; the loser takes a small drop (CM.ccgL) but no résumé hit.
 function rankTeams(rec, obs, w, champSet, skipH2H) {
   const sor = {}, rl = {};
   FBS.forEach(i => {
@@ -768,7 +772,8 @@ function rankTeams(rec, obs, w, champSet, skipH2H) {
   const sv = FBS.map(i => sor[i]), sm = mean(sv), ssd = sdev(sv) || 1;
   const wp = w / 100;
   const score = {};
-  FBS.forEach(i => score[i] = wp * (R[i] + obs[i] - POW_M) / POW_SD + (1 - wp) * (sor[i] - sm) / ssd - lossCost(rl[i]) + (champSet.has(i) ? CM.champB : 0));
+  const lostTitle = i => rec[i].res.some(r => r.ccg && !r.won);
+  FBS.forEach(i => score[i] = wp * (R[i] + obs[i] - POW_M) / POW_SD + (1 - wp) * (sor[i] - sm) / ssd - lossCost(rl[i]) + (champSet.has(i) ? CM.champB : 0) - (lostTitle(i) ? CM.ccgL : 0));
   const ranked = [...FBS].sort((a, b) => score[b] - score[a]);
   const h2h = S.h2h && !skipH2H ? applyHeadToHead(ranked, rec, score, rl) : {};
   const rk = {}; ranked.forEach((id, i) => rk[id] = i + 1);
@@ -1573,7 +1578,7 @@ function renderRank() {
       missing by ${fit.miss.toFixed(1)} spots per team on average.${pollKey === 'ap' ? ' The CFP committee rankings replace the AP poll here once they come out in early November.' : ''}</div>
       <button class="btn" type="button" data-act="fit-w" data-v="${fit.w}"${fit.w === S.w ? ' disabled' : ''}>${fit.w === S.w ? 'Matched' : 'Match the ' + (pollKey === 'cfp' ? 'committee' : 'AP poll')}</button></div>` : '';
   return `<h2>Projected final committee rankings</h2>${picker}
-    <p class="lede">A stand-in for the selection committee. ${(() => { const A = getAnchor(S.w); return A ? `It starts from the latest real ranking (${esc(A.real.label)}, ${esc(shortDate(A.real.date))}): each team begins where that ranking has it and moves only on games since, so a team ranked No. 21 can’t win its way into the field against unranked opponents. ` : ""; })()}Résumé is wins above what a typical playoff team would expect against the same schedule. Power is the ${esc(SOURCES[S.src].label)} rating, in points better than an average FBS team on a neutral field. Each regular-season loss also costs a set amount on top of what it does to the résumé, since the committee sorts heavily by losses. A conference title game can only help: the winner gets credit, and the loser isn't charged for the loss, the way the committee has treated title-game losers. With head-to-head on, a team that beat a higher-ranked team moves right in front of it when it has no more losses and the two are close.${poll ? ` The gray ${esc(pollLabel)} column is the real ranking today, from the ${esc((poll.headline || poll.name).split(' - ').pop())}.` : ''}</p>
+    <p class="lede">A stand-in for the selection committee. ${(() => { const A = getAnchor(S.w); return A ? `It starts from the latest real ranking (${esc(A.real.label)}, ${esc(shortDate(A.real.date))}): each team begins where that ranking has it and moves only on games since, so a team ranked No. 21 can’t win its way into the field against unranked opponents. ` : ""; })()}Résumé is wins above what a typical playoff team would expect against the same schedule. Power is the ${esc(SOURCES[S.src].label)} rating, in points better than an average FBS team on a neutral field. Each regular-season loss also costs a set amount on top of what it does to the résumé, since the committee sorts heavily by losses. In a conference title game the winner gets credit, and the loser slips about one spot without a résumé hit, the way the committee has treated title-game losers since 2024: they fell 1–2 spots, and only behind the winner or an idle team just below them. With head-to-head on, a team that beat a higher-ranked team moves right in front of it when it has no more losses and the two are close.${poll ? ` The gray ${esc(pollLabel)} column is the real ranking today, from the ${esc((poll.headline || poll.name).split(' - ').pop())}.` : ''}</p>
     <div class="weigh"><label for="f-w">Committee leans on</label><span class="hint">Résumé</span>
       <input id="f-w" type="range" min="0" max="100" step="5" value="${S.w}"><span class="hint">Power</span><span class="num" id="wv">${S.w}% power</span>
       <label class="hint"><input id="f-h2h" type="checkbox"${S.h2h ? ' checked' : ''}> Honor head-to-head</label></div>
