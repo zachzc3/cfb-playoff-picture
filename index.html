@@ -1653,6 +1653,24 @@ function recordPaths(id) {
   }
   return Object.values(rows).sort((a, b) => a.l - b.l).map(r => ({ ...r, share: r.n / n }));
 }
+// How often the team lands on each seed (index 0 = out of the field, 1–12 = seed) across the simulations
+function seedDist(id) {
+  const O = ODDS, NT = FBS.length, ti = TI[id], d = new Array(13).fill(0);
+  for (let k = 0; k < O.done; k++) d[O.seed[k * NT + ti]]++;
+  return d.map(v => v / O.done);
+}
+function seedOdds(id) {
+  const d = seedDist(id), name = esc(T[id].name);
+  if (d[0] >= 0.995) return `<p class="hint">${name} misses the field in nearly every simulated season.</p>`;
+  const max = Math.max(...d.slice(1));
+  const rows = d.slice(1).map((p, k) => p < 0.0005 ? '' : `<tr${k < 4 ? ' class="bye"' : ''}><td class="n">${k + 1}</td><td style="width:50%"><div class="bar o" title="${(p * 100).toFixed(1)}%"><b style="width:${(p / max * 100).toFixed(1)}%"></b></div></td><td class="n"><b>${(p * 100).toFixed(1)}%</b></td><td class="hint">${k < 4 ? 'Bye' : k < 8 ? 'Hosts a first-round game' : 'Plays a first-round road game'}</td></tr>`).join('');
+  const half = (a, b) => [a, b].reduce((s, x) => s + d[x], 0);
+  const top = [1, 4, 5, 8, 9, 12].reduce((s, x) => s + d[x], 0), bot = [2, 3, 6, 7, 10, 11].reduce((s, x) => s + d[x], 0);
+  return `<p class="lede">Where ${name} is seeded across ${ODDS.done.toLocaleString()} simulated seasons. Seeds 1, 4, 5, 8, 9 and 12 make up the No. 1 seed's half of the bracket; seeds 2, 3, 6, 7, 10 and 11 make up the other half.</p>
+    <div class="scroll"><table><thead><tr><th class="n">Seed</th><th></th><th class="n">Chance</th><th></th></tr></thead><tbody>${rows}
+      ${d[0] >= 0.0005 ? `<tr><td class="n">Out</td><td></td><td class="n"><b>${(d[0] * 100).toFixed(1)}%</b></td><td></td></tr>` : ''}</tbody></table></div>
+    <p class="hint">Bye (seeds 1–4): <b>${fmtPct(half(1, 2) + half(3, 4))}</b> · No. 1 seed's half: <b>${fmtPct(top)}</b> · No. 2 seed's half: <b>${fmtPct(bot)}</b></p>`;
+}
 // Odds over time: one point per daily snapshot (no picks, default settings), ours and ESPN's, with the team's
 // results between snapshots marked along the bottom.
 const etDate = iso => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
@@ -1783,6 +1801,7 @@ function renderTeam() {
     <td class="n"><b>${fmtPct(p.cfp / p.n)}</b></td><td class="n">${fmtPct(p.bye / p.n)}</td>${isInd ? '' : `<td class="n">${cell(p.champIn, p.champ)}</td><td class="n">${cell(p.notIn, p.notChamp)}</td>`}</tr>`).join('');
   const pathTable = `<h2>Playoff odds over time</h2>${oddsChart(id)}
     <h2>Path to the playoff</h2>${gapNote(id)}${pathSummary(id, recordPaths(id), isInd)}
+    <h2>Seed odds</h2>${seedOdds(id)}
     <h2>What each record is worth</h2>
     <p class="lede">The regular-season records ${esc(t.name)} finished with across ${O.done.toLocaleString()} simulated seasons, how often each happened, and how often it was enough.${isInd ? '' : ' The last two columns split those seasons by whether it also won its conference. A dash means too few seasons to say.'}</p>
     <div class="scroll"><table><thead><tr><th class="n">Record</th><th></th><th class="n">How often</th><th class="n">Playoff</th><th class="n">Bye</th>${isInd ? '' : '<th class="n">If champ</th><th class="n">If not</th>'}</tr></thead><tbody>${pathRows}</tbody></table></div>`;
