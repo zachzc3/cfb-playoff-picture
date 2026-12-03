@@ -661,6 +661,20 @@ function latestRealPoll() {
   // within 1.5 spots per team, closer than starting from a newer AP poll. The AP poll only before the first release.
   return newest('cfp', 'CFP') || newest('ap', 'AP');
 }
+// The Group of Six team holding the committee's guaranteed spot when no G6 team is in its top 25, by release date.
+// ESPN's feed only lists the top 25, so this is entered by hand from the bracket published with each ranking.
+const G6_LEADER = { '2026-11-24': 'Boise State', '2026-12-01': 'Boise State' };
+// Where an unranked team starts: its own model score, capped just below the last ranked team. Without the leader
+// rule, G6 teams at the cap would be tied, so every other unranked G6 team starts at least one typical spot (the
+// average gap over the last six ranked slots) behind the leader.
+function unrankedStart(ranks, date, score, sortedA) {
+  const n = Object.keys(ranks).length, floor = sortedA[n - 1] - 1e-3;
+  const isG6 = i => !P4.has(T[i].conf) && T[i].conf !== IND;
+  const lead = FBS.find(i => T[i].name === G6_LEADER[date]);
+  if (!lead || FBS.some(i => ranks[i] && isG6(i))) return i => Math.min(score[i], floor);
+  const spot = (sortedA[n - 6] - sortedA[n - 1]) / 5;
+  return i => i === lead ? floor : Math.min(score[i], isG6(i) ? floor - spot : floor);
+}
 let ANCHOR_CACHE = null;
 function getAnchor(w) {
   const real = latestRealPoll();
@@ -670,9 +684,9 @@ function getAnchor(w) {
   const covered = coveredWeek(real.date);
   const A = runSeason('pick', null, w, null, covered);
   const sortedA = FBS.map(i => A.score[i]).sort((a, b) => b - a);
-  const n = Object.keys(real.ranks).length, floor = sortedA[n - 1] - 1e-3;
+  const n = Object.keys(real.ranks).length, start = unrankedStart(real.ranks, real.date, A.score, sortedA);
   const anchor = {};
-  FBS.forEach(i => { const r = real.ranks[i]; anchor[i] = r ? sortedA[r - 1] : Math.min(A.score[i], floor); });
+  FBS.forEach(i => { const r = real.ranks[i]; anchor[i] = r ? sortedA[r - 1] : start(i); });
   const sortedR = FBS.map(i => R[i]).sort((a, b) => b - a);
   const oppQ = (id, g) => {
     if (!T[id]) return rOf(id, g);
@@ -1160,7 +1174,7 @@ function anchoredFrom(baseRanks, baseDate, throughWeek) {
   const covered = coveredWeek(baseDate);
   const A = runSeason('pick', null, S.w, null, covered), B = runSeason('pick', null, S.w, null, Math.max(throughWeek, covered));
   const sortedA = FBS.map(i => A.score[i]).sort((a, b) => b - a);
-  const n = Object.keys(baseRanks).length, floor = sortedA[n - 1] - 1e-3;
+  const n = Object.keys(baseRanks).length, start = unrankedStart(baseRanks, baseDate, A.score, sortedA);
   // Each team's change comes only from its games since the ranking, scored like the model's résumé but with
   // opponent strength half power rating and half the opponent's rank in that ranking, since voters and the
   // committee reward wins over ranked teams. Changes use A's fixed scale, so one team's games can't rescale
@@ -1189,7 +1203,7 @@ function anchoredFrom(baseRanks, baseDate, throughWeek) {
   const proj = {};
   FBS.forEach(i => {
     const r = baseRanks[i];
-    const anchor = r ? sortedA[r - 1] : Math.min(A.score[i], floor);
+    const anchor = r ? sortedA[r - 1] : start(i);
     const delta = wp * dObs[i] / POW_SD + (1 - wp) * dSor[i] / ssdA - (lossCost(A.rl[i] + dL[i]) - lossCost(A.rl[i]));
     proj[i] = anchor + delta;
   });
