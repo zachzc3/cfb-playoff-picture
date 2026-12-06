@@ -729,9 +729,11 @@ function seasonBody(mode, rng, w, trace, upto, AN) {
     const groups = c.divisions.length ? c.divisions.map(d => mk(d, mem.filter(i => T[i].div === d))) : [mk(null, mem)];
     st[c.id] = groups;
     const [a, b] = groups.length > 1 ? [groups[0].ids[0], groups[1].ids[0]] : groups[0].ids.slice(0, 2);
-    const [hi, lo] = sortConf([a, b], rec, null, tb.host ? { ...tb, two: tb.host } : tb)[0] === a ? [a, b] : [b, a];
-    const win = decide(hi, lo, 0, S.ccg[c.id], mode, rng);
-    ccg[c.id] = { a: hi, b: lo, win };
+    // A title game that has been played uses the real matchup and result; otherwise the standings decide the matchup
+    const real = (D.ccg || {})[c.id];
+    const [hi, lo] = real ? [real.home, real.away] : sortConf([a, b], rec, null, tb.host ? { ...tb, two: tb.host } : tb)[0] === a ? [a, b] : [b, a];
+    const win = real ? real.win : decide(hi, lo, 0, S.ccg[c.id], mode, rng);
+    ccg[c.id] = { a: hi, b: lo, win, final: real ? { [real.home]: real.hs, [real.away]: real.as } : null };
     champs[c.id] = win;
     addResult(rec, { home: hi, away: lo, neutral: true }, win === hi, false);
     rec[hi].res[rec[hi].res.length - 1].ccg = rec[lo].res[rec[lo].res.length - 1].ccg = true;
@@ -1102,8 +1104,8 @@ function renderSheet() {
     const m = P.ccg[t.conf];
     if (m.a === id || m.b === id) {
       const pa = pWin(m.a, m.b, 0);
-      const btn = (x, p) => { const picked = S.ccg[t.conf] === x, proj = !S.ccg[t.conf] && m.win === x;
-        return `<button class="side${picked ? ' picked' : proj ? ' proj' : ''}" type="button" data-act="ccg" data-c="${t.conf}" data-v="${x}">${chip(x)}<span class="nm">${esc(T[x].name)}<small>${recStr(P.rec[x])}</small></span><span class="p">${fmtPct(p)}</span></button>`; };
+      const btn = (x, p) => { const picked = !m.final && S.ccg[t.conf] === x, proj = m.final ? m.win === x : !S.ccg[t.conf] && m.win === x;
+        return `<button class="side${picked ? ' picked' : proj ? ' proj' : ''}" type="button" data-act="ccg" data-c="${t.conf}" data-v="${x}">${chip(x)}<span class="nm">${esc(T[x].name)}<small>${recStr(P.rec[x])}</small></span><span class="p">${m.final ? m.final[x] : fmtPct(p)}</span></button>`; };
       ccgCard = `<div class="game"><div class="gmeta"><span>Conference title game</span><span class="tag">Neutral</span></div>${btn(m.a, pa)}${btn(m.b, 1 - pa)}</div>`;
     }
   }
@@ -1344,8 +1346,8 @@ function renderMatrix() {
   }).join('');
   const m = P.ccg[c.id], pa = pWin(m.a, m.b, 0);
   const tgBtn = (id, p) => {
-    const picked = S.ccg[c.id] === id, proj = !S.ccg[c.id] && m.win === id;
-    return `<button class="side${picked ? ' picked' : proj ? ' proj' : ''}" type="button" data-act="ccg" data-c="${c.id}" data-v="${id}">${chip(id)}<span class="nm">${esc(T[id].name)}<small>${recStr(P.rec[id])}</small></span><span class="p">${fmtPct(p)}</span></button>`;
+    const picked = !m.final && S.ccg[c.id] === id, proj = m.final ? m.win === id : !S.ccg[c.id] && m.win === id;
+    return `<button class="side${picked ? ' picked' : proj ? ' proj' : ''}" type="button" data-act="ccg" data-c="${c.id}" data-v="${id}">${chip(id)}<span class="nm">${esc(T[id].name)}<small>${recStr(P.rec[id])}</small></span><span class="p">${m.final ? m.final[id] : fmtPct(p)}</span></button>`;
   };
   const champ = P.champs[c.id], seed = P.seeds.indexOf(champ);
   const nPicked = Object.values(pair).flat().filter(g => S.picks[g.id]).length + (S.ccg[c.id] ? 1 : 0);
@@ -1390,15 +1392,15 @@ function renderTitle() {
   const cards = D.conferences.filter(c => c.id !== IND).map(c => {
     const m = P.ccg[c.id], pa = pWin(m.a, m.b, 0);
     const btn = (id, p) => {
-      const picked = S.ccg[c.id] === id, proj = !S.ccg[c.id] && m.win === id;
+      const picked = !m.final && S.ccg[c.id] === id, proj = m.final ? m.win === id : !S.ccg[c.id] && m.win === id;
       return `<button class="side${picked ? ' picked' : proj ? ' proj' : ''}" type="button" data-act="ccg" data-c="${c.id}" data-v="${id}">
-        ${chip(id)}<span class="nm">${P.rk[id] <= 25 ? `<span class="rk">${P.rk[id]}</span> ` : ''}${esc(T[id].name)}<small>${recStr(P.rec[id])}</small></span><span class="p">${fmtPct(p)}</span></button>`;
+        ${chip(id)}<span class="nm">${P.rk[id] <= 25 ? `<span class="rk">${P.rk[id]}</span> ` : ''}${esc(T[id].name)}<small>${recStr(P.rec[id])}</small></span><span class="p">${m.final ? m.final[id] : fmtPct(p)}</span></button>`;
     };
     const bid = P.auto.has(m.win) ? '<span class="pill g">Auto bid</span>' : P.seeds.includes(m.win) ? '<span class="pill g">In field</span>' : '';
     return `<section class="card tg"><h3>${esc(c.name.replace(' Conference', ''))} title game ${bid}</h3>${btn(m.a, pa)}${btn(m.b, 1 - pa)}</section>`;
   }).join('');
   return `<h2>Conference championship games</h2>
-    <p class="lede">Matchups follow your projected standings, so they change when you change regular-season picks. Pick a winner here or let the favorite win. The four Power Four champions get automatic playoff bids, along with the highest-ranked Group of Six team, champion or not.</p>
+    <p class="lede">Matchups follow your projected standings, so they change when you change regular-season picks. Pick a winner here or let the favorite win. Once a title game is played, its real matchup and score are locked in. The four Power Four champions get automatic playoff bids, along with the highest-ranked Group of Six team, champion or not.</p>
     <div class="cards">${cards}</div>`;
 }
 
@@ -2025,7 +2027,7 @@ document.addEventListener('click', e => {
   if (a === 'tab') { S.tab = b.dataset.v; save(); render(); window.scrollTo({ top: 0 }); return; }
   if (a === 'week') { S.week = +b.dataset.v; S.q = ''; save(); render(); return; }
   if (a === 'pick') { const g = b.dataset.g, s = b.dataset.s; delete S.sim[g]; S.picks[g] === s ? delete S.picks[g] : S.picks[g] = s; return changed(); }
-  if (a === 'ccg') { const c = b.dataset.c, v = b.dataset.v; delete S.simCcg[c]; S.ccg[c] === v ? delete S.ccg[c] : S.ccg[c] = v; return changed(); }
+  if (a === 'ccg') { const c = b.dataset.c, v = b.dataset.v; if (P.ccg[c] && P.ccg[c].final) return; delete S.simCcg[c]; S.ccg[c] === v ? delete S.ccg[c] : S.ccg[c] = v; return changed(); }
   if (a === 'cfp') { const g = b.dataset.g, v = b.dataset.v; delete S.simCfp[g]; S.cfp[g] === v ? delete S.cfp[g] : S.cfp[g] = v; return changed(); }
   if (a === 'clear') { S.picks = {}; S.ccg = {}; S.cfp = {}; S.sim = {}; S.simCcg = {}; S.simCfp = {}; S.lastSim = null; return changed(); }
   if (a === 'rerun') { runOdds(); render(); return; }

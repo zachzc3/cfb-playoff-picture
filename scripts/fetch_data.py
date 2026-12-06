@@ -127,13 +127,19 @@ def fetch_week(week):
 
 def main():
     confs, members = fetch_conferences()
-    teams, games = {}, []
+    teams, games, ccg = {}, [], {}
     for week in range(1, 16):
         for ev in fetch_week(week):
             comp = ev["competitions"][0]
             notes = " ".join(n.get("headline", "") for n in comp.get("notes", []))
             if "Championship" in notes:
-                continue  # conference title games are built by the app
+                # The app builds title-game matchups itself; once a title game is final, it uses the real result
+                c = {x["homeAway"]: x for x in comp["competitors"]}
+                h, a = c["home"]["team"]["id"], c["away"]["team"]["id"]
+                if ev["status"]["type"]["completed"] and h in members and a in members and members[h][0] == members[a][0]:
+                    hs, as_ = int(c["home"]["score"]), int(c["away"]["score"])
+                    ccg[members[h][0]] = {"home": h, "away": a, "hs": hs, "as": as_, "win": h if hs > as_ else a}
+                continue
             side = {}
             for c in comp["competitors"]:
                 t = c["team"]
@@ -194,7 +200,7 @@ def main():
         "season": SEASON,
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "ratings": {"sagHfa": sag_hfa, "fpiHfa": 2.5, "sagThrough": sag_through},
-        "polls": polls_with_fallback(),
+        "polls": polls_with_fallback(), "ccg": ccg,
         "conferences": confs, "teams": list(teams.values()),
         "games": sorted(games, key=lambda g: g["date"]),
     }
