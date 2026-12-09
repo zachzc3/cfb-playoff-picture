@@ -1650,14 +1650,32 @@ function renderRank() {
     <div class="scroll"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">Rec</th><th class="hide-sm">Conf</th><th class="n">Résumé</th><th class="n hide-sm">Power</th><th class="n">CFP%</th><th class="n espn">${esc(pollLabel)} now</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
-// Combine the possible opponents from each branch using the selected win-probability source.
-function bracketWinOdds(bracket) {
+// A later pick also guarantees that team's wins in the games that feed into it.
+function bracketWinOdds(bracket, picks) {
+  const forced = {};
+  const lockWinner = (id, team) => {
+    const game = bracket[id];
+    forced[id] = team;
+    const feeder = BRACKET_FEEDERS[id]?.[game.a === team ? 0 : 1];
+    if (feeder) lockWinner(feeder, team);
+  };
+  for (const { id, a, b } of Object.values(bracket)) {
+    const pick = picks[id];
+    if (pick === a || pick === b) lockWinner(id, pick);
+  }
+
   const winners = {};
   for (const { id, a, b, home } of Object.values(bracket)) {
     const [left, right] = BRACKET_FEEDERS[id] || [];
     const sideA = left ? winners[left] : { [a]: 1 };
     const sideB = right ? winners[right] : { [b]: 1 };
     const odds = winners[id] = {};
+    if (forced[id]) {
+      for (const team of [...Object.keys(sideA), ...Object.keys(sideB)]) {
+        odds[team] = team === forced[id] ? 1 : 0;
+      }
+      continue;
+    }
     for (const [teamA, chanceA] of Object.entries(sideA)) {
       for (const [teamB, chanceB] of Object.entries(sideB)) {
         const matchup = chanceA * chanceB;
@@ -1671,21 +1689,22 @@ function bracketWinOdds(bracket) {
 }
 
 const PATH_PROMPT = 'Hover over or focus a team to see its chances of advancing.';
-function bindBracketPaths(bracket) {
-  const odds = bracketWinOdds(P.bracket);
+function bindBracketPaths(bracket, previousHover) {
+  const odds = bracketWinOdds(P.bracket, S.cfp);
   const summary = document.getElementById('path-summary');
   const overlay = bracket.querySelector('.bracket-path');
   const title = bracket.querySelector('.title-odds');
   const cards = new Map([...bracket.querySelectorAll('[data-match]')].map(card => [card.dataset.match, card]));
-  let hovered = null, focused = null;
+  let hovered = previousHover, focused = null;
 
   const draw = () => {
     const team = hovered || focused;
     const route = team ? Object.keys(P.bracket).filter(id => Object.hasOwn(odds[id], team)) : [];
     const chance = id => odds[id][team];
+    const pathPct = id => chance(id) === 0 ? '0%' : chance(id) === 1 ? '100%' : fmtPct(chance(id));
     const origin = bracket.getBoundingClientRect();
     overlay.replaceChildren();
-    for (const [id, card] of cards) card.classList.toggle('on-path', route.includes(id));
+    for (const [id, card] of cards) card.classList.toggle('on-path', route.includes(id) && chance(id) > 0);
     title.classList.toggle('active', route.length > 0);
     if (!route.length) {
       summary.textContent = PATH_PROMPT;
@@ -1695,10 +1714,11 @@ function bindBracketPaths(bracket) {
 
     const labels = ['Reach quarterfinal', 'Reach semifinal', 'Reach title game', 'Win title'];
     summary.innerHTML = `<b>${esc(T[team].name)}</b> · ${route.map(id =>
-      `${labels[P.bracket[id].round]} <b>${fmtPct(chance(id))}</b>`).join(' · ')}`;
-    title.textContent = `${fmtPct(chance('F'))} to win title`;
+      `${labels[P.bracket[id].round]} <b>${esc(pathPct(id))}</b>`).join(' · ')}`;
+    title.textContent = `${pathPct('F')} to win title`;
 
     for (const [i, id] of route.entries()) {
+      if (!chance(id)) break;
       const card = cards.get(id);
       const from = card.getBoundingClientRect();
       const next = route[i + 1];
@@ -1726,6 +1746,7 @@ function bindBracketPaths(bracket) {
   bracket.addEventListener('pointerleave', () => { hovered = null; draw(); });
   // Recompute coordinates after a viewport resize while a path is visible.
   bracket.redrawPath = () => { if (hovered || focused) draw(); };
+  bracket.redrawPath();
 }
 window.addEventListener('resize', () => document.querySelector('.bracket')?.redrawPath());
 
@@ -2116,9 +2137,16 @@ function render() {
   const f = { picks: renderPicks, standings: renderStandings, matrix: renderMatrix, title: renderTitle, rank: renderRank, playoff: renderPlayoff, team: renderTeam, impact: renderImpact, sim: renderSim, odds: renderOdds }[S.tab] || renderPicks;
   const main = document.getElementById('main');
   const focusId = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
+  const hoveredTeam = main.querySelector('.bracket [data-act="cfp"]:hover')?.dataset.v;
+  const focusedPick = document.activeElement?.closest('.bracket [data-act="cfp"]')?.dataset;
   main.innerHTML = f() + NOTE;
   const bracket = main.querySelector('.bracket');
-  if (bracket) bindBracketPaths(bracket);
+  if (bracket) {
+    bindBracketPaths(bracket, hoveredTeam);
+    if (focusedPick) {
+      bracket.querySelector(`[data-g="${focusedPick.g}"][data-v="${focusedPick.v}"]`)?.focus({ preventScroll: true });
+    }
+  }
   if (focusId) { const el = document.getElementById(focusId); if (el) { el.focus(); if (el.type === 'search' && selStart != null) el.setSelectionRange(selStart, selStart); } }
 }
 function changed() { project(); save(); render(); scheduleOdds(); }
