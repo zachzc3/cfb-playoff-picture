@@ -303,6 +303,14 @@ th.espn { color: var(--muted); opacity: .8; }
 .scenario-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .scenario-head h3 { margin: 0; }
 .scenario-head strong, .scenario-odds { font-family: var(--data); font-variant-numeric: tabular-nums; color: var(--turf); }
+.scenario-chart { display: block; width: 100%; min-width: 560px; margin: 8px 0; background: var(--bg); border-radius: 8px; }
+.scenario-chart text { font: 12px var(--data); fill: var(--muted); }
+.scenario-chart .gridline { stroke: var(--line); }
+.scenario-chart .route { fill: none; stroke: var(--turf); stroke-width: 3; stroke-linejoin: round; }
+.scenario-chart .chosen { fill: var(--turf); }
+.scenario-chart .branch { stroke-width: 2; stroke-dasharray: 4 4; }
+.scenario-branch-a { fill: var(--turf); stroke: var(--turf); color: var(--turf); }
+.scenario-branch-b { fill: var(--pylon); stroke: var(--pylon); color: var(--pylon); }
 .scenario-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 8px; margin-top: 10px; }
 .scenario-options .side { border: 1px solid var(--line); }
 .scenario-options .side:hover, .scenario-options .side:focus-visible { border-color: var(--turf); background: var(--turf-soft); }
@@ -1781,21 +1789,52 @@ function playoffScenario(bracket, choices) {
   return { steps, odds, next: null };
 }
 
+function renderScenarioChart(steps, odds, next) {
+  const rounds = steps.length + (next ? 1 : 0);
+  const points = [1, ...steps.map(step => step.odds)];
+  const branches = next ? [
+    { team: next.a, chance: odds * next.chanceA, style: 'a' },
+    { team: next.b, chance: odds * (1 - next.chanceA), style: 'b' },
+  ] : [];
+  const min = Math.max(1e-12, Math.min(...points, ...branches.map(branch => branch.chance)));
+  const decades = Math.max(2, Math.ceil(-Math.log10(min)));
+  const x = i => 82 + i * 730 / rounds;
+  const y = chance => 32 + 146 * Math.min(decades, -Math.log10(Math.max(chance, 1e-12))) / decades;
+  const ticks = Array.from({ length: decades + 1 }, (_, i) => i)
+    .filter(i => i === decades || i % Math.ceil(decades / 5) === 0);
+  return `<div class="scroll"><svg class="scenario-chart" viewBox="0 0 850 218" role="img" aria-labelledby="scenario-chart-title">
+    <title id="scenario-chart-title">Cumulative chance of the selected playoff results and each possible winner of the next game</title>
+    <text x="12" y="17">Sequence odds (log scale)</text>
+    ${ticks.map(i => {
+      const tick = 10 ** -i;
+      return `<line class="gridline" x1="82" x2="812" y1="${y(tick)}" y2="${y(tick)}"/>
+        <text x="72" y="${y(tick) + 4}" text-anchor="end">${scenarioPct.format(tick)}</text>`;
+    }).join('')}
+    <polyline class="route" points="${points.map((chance, i) => `${x(i)},${y(chance)}`).join(' ')}"/>
+    ${branches.map(({ team, chance, style }) => `<line class="branch scenario-branch-${style}" x1="${x(steps.length)}" y1="${y(odds)}" x2="${x(rounds)}" y2="${y(chance)}"/>
+      <circle class="scenario-branch-${style}" cx="${x(rounds)}" cy="${y(chance)}" r="4"><title>${esc(T[team].name)} · ${scenarioPct.format(chance)}</title></circle>`).join('')}
+    ${points.map((chance, i) => `<circle class="chosen" cx="${x(i)}" cy="${y(chance)}" r="4"><title>${i ? esc(T[steps[i - 1].winner].name) : 'Start'} · ${scenarioPct.format(chance)}</title></circle>
+      <text x="${x(i)}" y="204" text-anchor="middle">${i ? esc(T[steps[i - 1].winner].abbr) : 'Start'}</text>`).join('')}
+    ${next ? `<text x="${x(rounds)}" y="204" text-anchor="middle">Game ${rounds}</text>` : ''}
+  </svg></div>`;
+}
+
 function renderPlayoffScenario() {
   const { steps, odds, next } = playoffScenario(P.bracket, scenarioWinners);
   const step = steps.length;
-  const option = (id, chance) => `<button type="button" class="side" data-act="scenario-pick" data-v="${id}">
+  const option = (id, chance, style) => `<button type="button" class="side" data-act="scenario-pick" data-v="${id}">
     ${chip(id)}<span class="nm">${esc(T[id].name)}<br><span class="hint">${scenarioPct.format(chance)} to win this game</span></span>
-    <span class="scenario-odds">${scenarioPct.format(odds * chance)} path</span>
+    <span class="scenario-odds scenario-branch-${style}">${scenarioPct.format(odds * chance)} path</span>
   </button>`;
   return `<div class="scenario-head"><h3>Playoff scenario explorer</h3><strong aria-live="polite">${scenarioPct.format(odds)} chance of this sequence</strong></div>
     <p class="hint">Pick winners in kickoff order. Each path percentage includes every result chosen through that game. Scenario picks are separate from your bracket picks.</p>
-    ${next ? `<div><b>Game ${step + 1} of ${SCENARIO_ORDER.length}</b> ? ${esc(next.label)}</div>
-      <div class="scenario-options">${option(next.a, next.chanceA)}${option(next.b, 1 - next.chanceA)}</div>`
+    ${renderScenarioChart(steps, odds, next)}
+    ${next ? `<div><b>Game ${step + 1} of ${SCENARIO_ORDER.length}</b> · ${esc(next.label)}</div>
+      <div class="scenario-options">${option(next.a, next.chanceA, 'a')}${option(next.b, 1 - next.chanceA, 'b')}</div>`
       : `<div><b>${esc(T[steps.at(-1).winner].name)} wins the national championship.</b></div>`}
     ${step ? `<div class="scenario-steps" aria-label="Chosen results">
       ${steps.map(({ winner, opponent, odds: chance }, i) => `<button type="button" class="btn" data-act="scenario-rewind" data-v="${i}"
-        aria-label="Change game ${i + 1}, ${esc(T[winner].name)} over ${esc(T[opponent].name)}">${esc(T[winner].name)} over ${esc(T[opponent].name)} ? ${scenarioPct.format(chance)}</button>`).join('')}
+        aria-label="Change game ${i + 1}, ${esc(T[winner].name)} over ${esc(T[opponent].name)}">${esc(T[winner].name)} over ${esc(T[opponent].name)} · ${scenarioPct.format(chance)}</button>`).join('')}
     </div>` : ''}`;
 }
 
