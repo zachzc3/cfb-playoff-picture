@@ -350,6 +350,17 @@ if (!window.CFB_DATA || !window.CFB_DATA.polls) document.write('<script src="dat
 <script>
 const D = window.CFB_DATA;
 const T = Object.fromEntries(D.teams.map(t => [t.id, t]));
+// Official December 6 Selection Day field and committee rankings. ESPN's seedings feed contains only the field.
+const CFP_FINAL_DATE = '2026-12-06';
+const teamIds = abbreviations => abbreviations.map(abbr => D.teams.find(t => t.abbr === abbr)?.id);
+const finalOrder = teamIds(['UGA', 'UTAH', 'ND', 'WAKE', 'TEX', 'TENN', 'MIA', 'BYU', 'IU', 'TTU', 'IOWA',
+  'USC', 'ALA', 'OU', 'UCLA', 'ARIZ', 'ORE', 'HOU', 'FLA', 'OSU', 'MISS', 'WASH', 'AUB', 'UK', 'WIS']);
+const [boise] = teamIds(['BOIS']);
+const officialField = D.season === 2026 && finalOrder.every(Boolean) && boise ? {
+  seeds: [...finalOrder.slice(0, 11), boise],
+  auto: [...teamIds(['UGA', 'UTAH', 'WAKE', 'IU']), boise],
+  ranks: Object.fromEntries(finalOrder.map((id, i) => [id, i + 1])),
+} : null;
 const CONF = Object.fromEntries(D.conferences.map(c => [c.id, c]));
 const IND = '18';
 const FBS = D.teams.map(t => t.id);
@@ -370,7 +381,7 @@ const lossCost = l => CM.lossW * l + CM.loss2W * Math.max(0, l - 1) + CM.loss3W 
 const STORE = 'cfb-playoff-picture-2026';
 
 // ---------- state ----------
-let S = { picks: {}, ccg: {}, cfp: {}, w: DEFAULT_W, tab: 'picks', week: null, conf: '', q: '', src: 'blend', h2h: true };
+let S = { picks: {}, ccg: {}, cfp: {}, w: DEFAULT_W, tab: officialField ? 'playoff' : 'picks', week: null, conf: '', q: '', src: 'blend', h2h: true };
 try { Object.assign(S, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch (e) {}
 // A saved power weight from before the retune goes to the new default
 if (S.model !== MODEL_VERSION) { S.w = DEFAULT_W; S.model = MODEL_VERSION; }
@@ -752,7 +763,7 @@ function seasonBody(mode, rng, w, trace, upto, AN) {
     rk = {}; ranked.forEach((id, k) => rk[id] = k + 1);
   }
   // 12-team field: the four Power Four champions, the highest-ranked Group of Six team and seven at-large, seeded straight by ranking
-  const { auto, seeds } = pickField(ranked, rk, champSet);
+  const { auto, seeds } = upto == null && officialField ? officialField : pickField(ranked, rk, champSet);
   const bracket = playBracket(seeds, mode, rng);
   return { rec, st, ccg, champs, champSet, sor, rl, score, ranked, rk, h2h, obs, auto: new Set(auto), seeds, bracket };
 }
@@ -844,12 +855,12 @@ function playBracket(seeds, mode, rng) {
     const win = decide(a, b, home ? HFA : 0, S.cfp[id], mode, rng);
     return games[id] = { id, round, label, a, b, win, home };
   };
-  const A = play('R1A', 0, 'Campus site', s(5), s(12), true), B = play('R1B', 0, 'Campus site', s(6), s(11), true);
-  const C = play('R1C', 0, 'Campus site', s(7), s(10), true), Dd = play('R1D', 0, 'Campus site', s(8), s(9), true);
-  const Q1 = play('QF1', 1, 'Quarterfinal', s(1), Dd.win), Q4 = play('QF4', 1, 'Quarterfinal', s(4), A.win);
-  const Q2 = play('QF2', 1, 'Quarterfinal', s(2), C.win), Q3 = play('QF3', 1, 'Quarterfinal', s(3), B.win);
-  const S1 = play('SF1', 2, 'Semifinal', Q1.win, Q4.win), S2 = play('SF2', 2, 'Semifinal', Q2.win, Q3.win);
-  play('F', 3, 'Jan 25 · Las Vegas', S1.win, S2.win);
+  const A = play('R1A', 0, 'Dec 19 · 3:30 PM ET · Austin', s(5), s(12), true), B = play('R1B', 0, 'Dec 19 · Noon ET · Knoxville', s(6), s(11), true);
+  const C = play('R1C', 0, 'Dec 19 · 7:30 PM ET · Miami Gardens', s(7), s(10), true), Dd = play('R1D', 0, 'Dec 18 · 8 PM ET · Provo', s(8), s(9), true);
+  const Q1 = play('QF1', 1, 'Jan 1 · 4 PM ET · Peach Bowl', s(1), Dd.win), Q4 = play('QF4', 1, 'Jan 1 · 8 PM ET · Rose Bowl', s(4), A.win);
+  const Q2 = play('QF2', 1, 'Dec 30 · 7:30 PM ET · Fiesta Bowl', s(2), C.win), Q3 = play('QF3', 1, 'Jan 1 · Noon ET · Cotton Bowl', s(3), B.win);
+  const S1 = play('SF1', 2, 'Jan 14 · 7:30 PM ET · Orange Bowl', Q1.win, Q4.win), S2 = play('SF2', 2, 'Jan 15 · 7:30 PM ET · Sugar Bowl', Q2.win, Q3.win);
+  play('F', 3, 'Jan 25 · 7:30 PM ET · Las Vegas', S1.win, S2.win);
   return games;
 }
 
@@ -1455,6 +1466,9 @@ function pollArchive(kind) {
   if (H && H.polls && H.polls[kind]) Object.assign(out, H.polls[kind]);
   const cur = (D.polls || {})[kind];
   if (cur && cur.date) out[cur.date.slice(0, 10)] = { name: cur.headline || cur.name, ranks: cur.ranks };
+  if (kind === 'cfp' && officialField) {
+    out[CFP_FINAL_DATE] = { name: 'Final CFP Selection Committee Rankings', ranks: officialField.ranks };
+  }
   return out;
 }
 const dayDiff = (a, b) => Math.abs(new Date(a + 'T12:00:00') - new Date(b + 'T12:00:00')) / 864e5;
@@ -1466,7 +1480,9 @@ function realRankingFor(rel) {
     const pick = (arch, label) => { const d = Object.keys(arch).sort().pop(); return d ? { label, date: d, ...arch[d] } : null; };
     return pick(cfp, 'CFP') || pick(ap, 'AP');
   }
-  if (rel.key === 'final') return null;
+  if (rel.key === 'final') {
+    return officialField ? { label: 'CFP', date: CFP_FINAL_DATE, ...cfp[CFP_FINAL_DATE] } : null;
+  }
   const d = Object.keys(cfp).find(k => dayDiff(k, rel.key) <= 2);
   return d ? { label: 'CFP', date: d, ...cfp[d] } : null;
 }
@@ -1495,7 +1511,8 @@ function renderRankReal(rel, real) {
   const Q = runSeason('pick', null, S.w, null, rel.upto);
   const order = Object.entries(real.ranks).filter(([id]) => T[id]).sort((a, b) => a[1] - b[1]).map(([id]) => id);
   const rk = {}; order.forEach((id, k) => rk[id] = k + 1);
-  const br = bracketFrom(order, rk);
+  const final = real.date === CFP_FINAL_DATE && officialField;
+  const br = final ? { seeds: final.seeds, champSet: new Set() } : bracketFrom(order, rk);
   const rows = order.map((id, i) => {
     const r = Q.rec[id], m = Q.rk[id], diff = m - real.ranks[id];
     return `<tr class="${i === 12 ? 'cut' : ''}"><td class="n">${real.ranks[id]}</td><td>${teamCell(id)}</td>
@@ -1515,7 +1532,7 @@ function renderRankReal(rel, real) {
     </div>`;
   return {
     title: `CFP rankings, ${rel.label}`,
-    lede: `The committee's real ranking (${esc(shortName(real))}, released ${esc(shortDate(real.date))}). The bracket tags show the field if the season had ended then, with each conference's highest-ranked team as its champion. The gray Model column is where the committee model put each team on the same games, with how many spots it was off.`,
+    lede: `The committee's real ranking (${esc(shortName(real))}, released ${esc(shortDate(real.date))}). ${final ? 'The bracket tags show the official seeds for ranked teams. Boise State earned seed 12 as the highest-ranked Group of Six team.' : "The bracket tags show the field if the season had ended then, with each conference's highest-ranked team as its champion."} The gray Model column is where the committee model put each team on the same games, with how many spots it was off.`,
     score,
     table: `<div class="scroll"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">Rec</th><th class="hide-sm">Conf</th><th class="n">Résumé</th><th class="n hide-sm">Power</th><th class="n espn">Model</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`,
   };
@@ -1629,19 +1646,22 @@ function renderPlayoff() {
   };
   const B = P.bracket, col = (title, ids) => `<div class="round"><h3>${title}</h3><div class="stack">${ids.map(k => mu(B[k])).join('')}</div></div>`;
   const champ = B.F.win;
-  const out = P.ranked.filter(id => !P.seeds.includes(id)).slice(0, 4);
+  const order = officialField ? finalOrder : P.ranked;
+  const rankOf = id => officialField ? officialField.ranks[id] : P.rk[id];
+  const out = order.filter(id => !P.seeds.includes(id)).slice(0, 4);
   const atLarge = P.seeds.filter(id => !P.auto.has(id));
-  const lastIn = [...atLarge].sort((a, b) => P.rk[b] - P.rk[a]).slice(0, 4);
-  return `<h2>Your 12-team bracket</h2>
+  const lastIn = [...atLarge].sort((a, b) => rankOf(b) - rankOf(a)).slice(0, 4);
+  return `<h2>${officialField ? 'Official 2026–27 playoff bracket' : 'Your 12-team bracket'}</h2>
+    ${officialField ? '<p class="lede"><a href="https://collegefootballplayoff.com/sports/2026/8/9/bracket-place-holder">Selection Day field and schedule</a>. Pick game winners to project a national champion.</p>' : ''}
     <p class="lede">Seeds 1–4 get byes and seeds 5–8 host first-round games on campus. Teams are seeded straight by ranking, and the four Power Four champions and the highest-ranked Group of Six team are guaranteed a spot (Notre Dame is in whenever it is ranked in the top 12). Tap a team to advance it.</p>
     <div class="scroll"><div class="bracket">
       ${col('First round', ['R1D', 'R1A', 'R1C', 'R1B'])}${col('Quarterfinals', ['QF1', 'QF4', 'QF2', 'QF3'])}${col('Semifinals', ['SF1', 'SF2'])}${col('National championship', ['F'])}
     </div></div>
     <div class="champ">${chip(champ)}<div><div class="k">Your national champion</div><div class="t">${esc(T[champ].name)} ${esc(T[champ].mascot)}</div></div></div>
     <div class="lists">
-      <section class="card"><h3>Automatic bids</h3><ol>${[...P.auto].map(id => `<li>${esc(T[id].name)} <span class="hint">${esc(CONF[T[id].conf].abbr.toUpperCase())} · #${P.rk[id]}</span></li>`).join('')}</ol></section>
-      <section class="card"><h3>Last four in</h3><ul>${lastIn.map(id => `<li>${esc(T[id].name)} <span class="hint">#${P.rk[id]} · ${recStr(P.rec[id])}</span></li>`).join('')}</ul></section>
-      <section class="card"><h3>First four out</h3><ul>${out.map(id => `<li>${esc(T[id].name)} <span class="hint">#${P.rk[id]} · ${recStr(P.rec[id])}</span></li>`).join('')}</ul></section>
+      <section class="card"><h3>Automatic bids</h3><ol>${[...P.auto].map(id => `<li>${esc(T[id].name)} <span class="hint">${esc(CONF[T[id].conf].abbr.toUpperCase())} ${rankOf(id) ? ` · #${rankOf(id)}` : ''}</span></li>`).join('')}</ol></section>
+      <section class="card"><h3>Last four in</h3><ul>${lastIn.map(id => `<li>${esc(T[id].name)} <span class="hint">#${rankOf(id)} · ${recStr(P.rec[id])}</span></li>`).join('')}</ul></section>
+      <section class="card"><h3>First four out</h3><ul>${out.map(id => `<li>${esc(T[id].name)} <span class="hint">#${rankOf(id)} · ${recStr(P.rec[id])}</span></li>`).join('')}</ul></section>
     </div>`;
 }
 
