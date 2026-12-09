@@ -299,6 +299,14 @@ th.espn { color: var(--muted); opacity: .8; }
 .path-summary b { color: var(--turf); }
 .title-odds { min-height: 34px; margin-top: 22px; padding: 5px 10px; border: 1px solid var(--turf); border-radius: 6px; text-align: center; font-family: var(--data); color: var(--turf); visibility: hidden; }
 .title-odds.active { visibility: visible; }
+.scenario { margin: 16px 0; }
+.scenario-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.scenario-head h3 { margin: 0; }
+.scenario-head strong, .scenario-odds { font-family: var(--data); font-variant-numeric: tabular-nums; color: var(--turf); }
+.scenario-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 8px; margin-top: 10px; }
+.scenario-options .side { border: 1px solid var(--line); }
+.scenario-options .side:hover, .scenario-options .side:focus-visible { border-color: var(--turf); background: var(--turf-soft); }
+.scenario-steps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .round h3 { font-family: var(--data); font-size: 13px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin: 0 0 8px; }
 .round .stack { display: flex; flex-direction: column; justify-content: space-around; gap: 12px; height: calc(100% - 26px); }
 .mu { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -1750,6 +1758,47 @@ function bindBracketPaths(bracket, previousHover) {
 }
 window.addEventListener('resize', () => document.querySelector('.bracket')?.redrawPath());
 
+// Kickoff order. Each matchup uses the winners of its feeder games in this scenario.
+const SCENARIO_ORDER = ['R1D', 'R1B', 'R1A', 'R1C', 'QF2', 'QF3', 'QF1', 'QF4', 'SF1', 'SF2', 'F'];
+const scenarioWinners = [];
+const scenarioPct = new Intl.NumberFormat('en-US', { style: 'percent', maximumSignificantDigits: 3 });
+
+function playoffScenario(bracket, choices) {
+  const winners = {}, steps = [];
+  let odds = 1;
+  for (const id of SCENARIO_ORDER) {
+    const game = bracket[id];
+    const [left, right] = BRACKET_FEEDERS[id] || [];
+    const a = left ? winners[left] : game.a, b = right ? winners[right] : game.b;
+    const chanceA = pWin(a, b, game.home ? HFA : 0);
+    const winner = choices[steps.length];
+    if (winner !== a && winner !== b) return { steps, odds, next: { ...game, a, b, chanceA } };
+    const chance = winner === a ? chanceA : 1 - chanceA;
+    odds *= chance;
+    winners[id] = winner;
+    steps.push({ winner, opponent: winner === a ? b : a, chance, odds });
+  }
+  return { steps, odds, next: null };
+}
+
+function renderPlayoffScenario() {
+  const { steps, odds, next } = playoffScenario(P.bracket, scenarioWinners);
+  const step = steps.length;
+  const option = (id, chance) => `<button type="button" class="side" data-act="scenario-pick" data-v="${id}">
+    ${chip(id)}<span class="nm">${esc(T[id].name)}<br><span class="hint">${scenarioPct.format(chance)} to win this game</span></span>
+    <span class="scenario-odds">${scenarioPct.format(odds * chance)} path</span>
+  </button>`;
+  return `<div class="scenario-head"><h3>Playoff scenario explorer</h3><strong aria-live="polite">${scenarioPct.format(odds)} chance of this sequence</strong></div>
+    <p class="hint">Pick winners in kickoff order. Each path percentage includes every result chosen through that game. Scenario picks are separate from your bracket picks.</p>
+    ${next ? `<div><b>Game ${step + 1} of ${SCENARIO_ORDER.length}</b> ? ${esc(next.label)}</div>
+      <div class="scenario-options">${option(next.a, next.chanceA)}${option(next.b, 1 - next.chanceA)}</div>`
+      : `<div><b>${esc(T[steps.at(-1).winner].name)} wins the national championship.</b></div>`}
+    ${step ? `<div class="scenario-steps" aria-label="Chosen results">
+      ${steps.map(({ winner, opponent, odds: chance }, i) => `<button type="button" class="btn" data-act="scenario-rewind" data-v="${i}"
+        aria-label="Change game ${i + 1}, ${esc(T[winner].name)} over ${esc(T[opponent].name)}">${esc(T[winner].name)} over ${esc(T[opponent].name)} ? ${scenarioPct.format(chance)}</button>`).join('')}
+    </div>` : ''}`;
+}
+
 function renderPlayoff() {
   const seedOf = id => P.seeds.indexOf(id) + 1;
   const mu = g => {
@@ -1777,6 +1826,7 @@ function renderPlayoff() {
       ${col('First round', ['R1D', 'R1A', 'R1C', 'R1B'])}${col('Quarterfinals', ['QF1', 'QF4', 'QF2', 'QF3'])}${col('Semifinals', ['SF1', 'SF2'])}${col('National championship', ['F'])}
     </div></div>
     <div class="champ">${chip(champ)}<div><div class="k">Your national champion</div><div class="t">${esc(T[champ].name)} ${esc(T[champ].mascot)}</div></div></div>
+    <section class="card scenario" id="playoff-scenario" aria-label="Playoff scenario explorer">${renderPlayoffScenario()}</section>
     <div class="lists">
       <section class="card"><h3>Automatic bids</h3><ol>${[...P.auto].map(id => `<li>${esc(T[id].name)} <span class="hint">${esc(CONF[T[id].conf].abbr.toUpperCase())} ${rankOf(id) ? ` · #${rankOf(id)}` : ''}</span></li>`).join('')}</ol></section>
       <section class="card"><h3>Last four in</h3><ul>${lastIn.map(id => `<li>${esc(T[id].name)} <span class="hint">#${rankOf(id)} · ${recStr(P.rec[id])}</span></li>`).join('')}</ul></section>
@@ -2176,6 +2226,19 @@ document.addEventListener('click', e => {
   if (a === 'week') { S.week = +b.dataset.v; S.q = ''; save(); render(); return; }
   if (a === 'pick') { const g = b.dataset.g, s = b.dataset.s; delete S.sim[g]; S.picks[g] === s ? delete S.picks[g] : S.picks[g] = s; return changed(); }
   if (a === 'ccg') { const c = b.dataset.c, v = b.dataset.v; if (P.ccg[c] && P.ccg[c].final) return; delete S.simCcg[c]; S.ccg[c] === v ? delete S.ccg[c] : S.ccg[c] = v; return changed(); }
+  if (a === 'scenario-pick' || a === 'scenario-rewind') {
+    const { steps, next } = playoffScenario(P.bracket, scenarioWinners);
+    if (a === 'scenario-pick') {
+      if (!next || ![next.a, next.b].includes(b.dataset.v)) return;
+      scenarioWinners.splice(steps.length, scenarioWinners.length, b.dataset.v);
+    } else {
+      scenarioWinners.splice(Number(b.dataset.v));
+    }
+    const scenario = document.getElementById('playoff-scenario');
+    scenario.innerHTML = renderPlayoffScenario();
+    scenario.querySelector('button')?.focus({ preventScroll: true });
+    return;
+  }
   if (a === 'cfp') { const g = b.dataset.g, v = b.dataset.v; delete S.simCfp[g]; S.cfp[g] === v ? delete S.cfp[g] : S.cfp[g] = v; return changed(); }
   if (a === 'clear') { S.picks = {}; S.ccg = {}; S.cfp = {}; S.sim = {}; S.simCcg = {}; S.simCfp = {}; S.lastSim = null; return changed(); }
   if (a === 'rerun') { runOdds(); render(); return; }
