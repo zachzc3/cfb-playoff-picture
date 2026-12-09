@@ -350,17 +350,18 @@ if (!window.CFB_DATA || !window.CFB_DATA.polls) document.write('<script src="dat
 <script>
 const D = window.CFB_DATA;
 const T = Object.fromEntries(D.teams.map(t => [t.id, t]));
-// Official December 6 Selection Day field and committee rankings. ESPN's seedings feed contains only the field.
+// Official December 6 Selection Day bracket. The committee poll is separate from the bracket seedings.
 const CFP_FINAL_DATE = '2026-12-06';
+const finalPoll = D.polls?.cfp;
+const finalOrder = Object.entries(finalPoll?.ranks || {}).sort((a, b) => a[1] - b[1]).map(([id]) => id);
 const teamIds = abbreviations => abbreviations.map(abbr => D.teams.find(t => t.abbr === abbr)?.id);
-const finalOrder = teamIds(['UGA', 'UTAH', 'ND', 'WAKE', 'TEX', 'TENN', 'MIA', 'BYU', 'IU', 'TTU', 'IOWA',
-  'USC', 'ALA', 'OU', 'UCLA', 'ARIZ', 'ORE', 'HOU', 'FLA', 'OSU', 'MISS', 'WASH', 'AUB', 'UK', 'WIS']);
-const [boise] = teamIds(['BOIS']);
-const officialField = D.season === 2026 && finalOrder.every(Boolean) && boise ? {
-  seeds: [...finalOrder.slice(0, 11), boise],
-  auto: [...teamIds(['UGA', 'UTAH', 'WAKE', 'IU']), boise],
-  ranks: Object.fromEntries(finalOrder.map((id, i) => [id, i + 1])),
-} : null;
+const officialSeeds = teamIds(['UGA', 'UTAH', 'ND', 'WAKE', 'TEX', 'TENN', 'MIA', 'BYU', 'IU', 'TTU', 'IOWA', 'BOIS']);
+const officialField = D.season === 2026 && finalPoll?.date?.slice(0, 10) === CFP_FINAL_DATE &&
+  finalOrder.length === 25 && officialSeeds.every(Boolean) ? {
+    seeds: officialSeeds,
+    auto: [...teamIds(['UGA', 'UTAH', 'WAKE', 'IU']), officialSeeds[11]],
+    ranks: finalPoll.ranks,
+  } : null;
 const CONF = Object.fromEntries(D.conferences.map(c => [c.id, c]));
 const IND = '18';
 const FBS = D.teams.map(t => t.id);
@@ -1466,9 +1467,6 @@ function pollArchive(kind) {
   if (H && H.polls && H.polls[kind]) Object.assign(out, H.polls[kind]);
   const cur = (D.polls || {})[kind];
   if (cur && cur.date) out[cur.date.slice(0, 10)] = { name: cur.headline || cur.name, ranks: cur.ranks };
-  if (kind === 'cfp' && officialField) {
-    out[CFP_FINAL_DATE] = { name: 'Final CFP Selection Committee Rankings', ranks: officialField.ranks };
-  }
   return out;
 }
 const dayDiff = (a, b) => Math.abs(new Date(a + 'T12:00:00') - new Date(b + 'T12:00:00')) / 864e5;
@@ -1531,8 +1529,8 @@ function renderRankReal(rel, real) {
       <div class="tile"><b>${worst.map(x => esc(T[x.id].abbr)).join(', ')}</b><span>biggest misses: ${worst.map(x => `${esc(T[x.id].abbr)} model #${Math.min(Q.rk[x.id], 40)}${Q.rk[x.id] > 40 ? '+' : ''}, real #${x.r}`).join('; ')}</span></div>
     </div>`;
   return {
-    title: `CFP rankings, ${rel.label}`,
-    lede: `The committee's real ranking (${esc(shortName(real))}, released ${esc(shortDate(real.date))}). ${final ? 'The bracket tags show the official seeds for ranked teams. Boise State earned seed 12 as the highest-ranked Group of Six team.' : "The bracket tags show the field if the season had ended then, with each conference's highest-ranked team as its champion."} The gray Model column is where the committee model put each team on the same games, with how many spots it was off.`,
+    title: final ? 'Official final CFP rankings' : `CFP rankings, ${rel.label}`,
+    lede: `The committee's real ranking (${esc(shortName(real))}, released ${esc(shortDate(real.date))}). ${final ? 'The bracket tags show the official seeds for ranked teams. Boise State earned seed 12 as the highest-ranked Group of Six team and finished outside the Top 25.' : "The bracket tags show the field if the season had ended then, with each conference's highest-ranked team as its champion."} The gray Model column is where the committee model put each team on the same games, with how many spots it was off.`,
     score,
     table: `<div class="scroll"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">Rec</th><th class="hide-sm">Conf</th><th class="n">Résumé</th><th class="n hide-sm">Power</th><th class="n espn">Model</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`,
   };
@@ -1605,7 +1603,7 @@ function renderRank() {
   const slider = `<div class="weigh"><label for="f-w">Committee leans on</label><span class="hint">Résumé</span>
       <input id="f-w" type="range" min="0" max="100" step="5" value="${S.w}"><span class="hint">Power</span><span class="num" id="wv">${S.w}% power</span>
       <label class="hint"><input id="f-h2h" type="checkbox"${S.h2h ? ' checked' : ''}> Honor head-to-head</label></div>`;
-  if (rel.key !== 'final') {
+  if (rel.key !== 'final' || officialField) {
     const v = renderRankAsOf(rel);
     return `<h2>${v.title ? esc(v.title) : rel.key === 'now' ? 'Committee rankings on results so far' : `Projected CFP rankings, ${esc(rel.label)}`}</h2>${picker}<p class="lede">${v.lede}</p>${slider}${v.score}${v.table}`;
   }

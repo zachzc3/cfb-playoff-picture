@@ -98,7 +98,7 @@ def fetch_polls():
     polls = {}
     for r in d.get("rankings", []):
         name, kind = r.get("name", ""), r.get("type", "")
-        key = "cfp" if kind == "cfp" or "Playoff" in name else "ap" if kind == "ap" else None
+        key = kind if kind in {"cfp", "ap"} else None
         if key:
             polls[key] = {"name": name, "headline": r.get("headline", ""), "date": r.get("date", ""),
                           "ranks": {x["team"]["id"]: x["current"] for x in r.get("ranks", [])}}
