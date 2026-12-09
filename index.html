@@ -291,7 +291,14 @@ th.espn { color: var(--muted); opacity: .8; }
 .weigh.fit > div { max-width: 70ch; }
 
 /* bracket */
-.bracket { display: grid; grid-template-columns: repeat(4, minmax(225px, 1fr)); gap: 14px; min-width: 960px; }
+.bracket { position: relative; display: grid; grid-template-columns: repeat(4, minmax(225px, 1fr)); gap: 24px; min-width: 972px; }
+.bracket-path { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+.bracket-path path { fill: none; stroke: var(--turf); stroke-linecap: round; opacity: .85; }
+.mu.on-path { border-color: var(--turf); }
+.path-summary { min-height: 2.5em; margin: 0 0 12px; font-family: var(--data); color: var(--muted); }
+.path-summary b { color: var(--turf); }
+.title-odds { min-height: 34px; margin-top: 22px; padding: 5px 10px; border: 1px solid var(--turf); border-radius: 6px; text-align: center; font-family: var(--data); color: var(--turf); visibility: hidden; }
+.title-odds.active { visibility: visible; }
 .round h3 { font-family: var(--data); font-size: 13px; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin: 0 0 8px; }
 .round .stack { display: flex; flex-direction: column; justify-content: space-around; gap: 12px; height: calc(100% - 26px); }
 .mu { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -850,18 +857,30 @@ function applyHeadToHead(ranked, rec, score, rl) {
   }
   return moved;
 }
+const BRACKET_FEEDERS = {
+  QF1: [null, 'R1D'], QF4: [null, 'R1A'], QF2: [null, 'R1C'], QF3: [null, 'R1B'],
+  SF1: ['QF1', 'QF4'], SF2: ['QF2', 'QF3'], F: ['SF1', 'SF2'],
+};
 function playBracket(seeds, mode, rng) {
   const s = n => seeds[n - 1], games = {};
   const play = (id, round, label, a, b, home) => {
+    const [left, right] = BRACKET_FEEDERS[id] || [];
+    if (left) a = games[left].win;
+    if (right) b = games[right].win;
     const win = decide(a, b, home ? HFA : 0, S.cfp[id], mode, rng);
     return games[id] = { id, round, label, a, b, win, home };
   };
-  const A = play('R1A', 0, 'Dec 19 · 3:30 PM ET · Austin', s(5), s(12), true), B = play('R1B', 0, 'Dec 19 · Noon ET · Knoxville', s(6), s(11), true);
-  const C = play('R1C', 0, 'Dec 19 · 7:30 PM ET · Miami Gardens', s(7), s(10), true), Dd = play('R1D', 0, 'Dec 18 · 8 PM ET · Provo', s(8), s(9), true);
-  const Q1 = play('QF1', 1, 'Jan 1 · 4 PM ET · Peach Bowl', s(1), Dd.win), Q4 = play('QF4', 1, 'Jan 1 · 8 PM ET · Rose Bowl', s(4), A.win);
-  const Q2 = play('QF2', 1, 'Dec 30 · 7:30 PM ET · Fiesta Bowl', s(2), C.win), Q3 = play('QF3', 1, 'Jan 1 · Noon ET · Cotton Bowl', s(3), B.win);
-  const S1 = play('SF1', 2, 'Jan 14 · 7:30 PM ET · Orange Bowl', Q1.win, Q4.win), S2 = play('SF2', 2, 'Jan 15 · 7:30 PM ET · Sugar Bowl', Q2.win, Q3.win);
-  play('F', 3, 'Jan 25 · 7:30 PM ET · Las Vegas', S1.win, S2.win);
+  play('R1A', 0, 'Dec 19 · 3:30 PM ET · Austin', s(5), s(12), true);
+  play('R1B', 0, 'Dec 19 · Noon ET · Knoxville', s(6), s(11), true);
+  play('R1C', 0, 'Dec 19 · 7:30 PM ET · Miami Gardens', s(7), s(10), true);
+  play('R1D', 0, 'Dec 18 · 8 PM ET · Provo', s(8), s(9), true);
+  play('QF1', 1, 'Jan 1 · 4 PM ET · Peach Bowl', s(1));
+  play('QF4', 1, 'Jan 1 · 8 PM ET · Rose Bowl', s(4));
+  play('QF2', 1, 'Dec 30 · 7:30 PM ET · Fiesta Bowl', s(2));
+  play('QF3', 1, 'Jan 1 · Noon ET · Cotton Bowl', s(3));
+  play('SF1', 2, 'Jan 14 · 7:30 PM ET · Orange Bowl');
+  play('SF2', 2, 'Jan 15 · 7:30 PM ET · Sugar Bowl');
+  play('F', 3, 'Jan 25 · 7:30 PM ET · Las Vegas');
   return games;
 }
 
@@ -1631,6 +1650,85 @@ function renderRank() {
     <div class="scroll"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">Rec</th><th class="hide-sm">Conf</th><th class="n">Résumé</th><th class="n hide-sm">Power</th><th class="n">CFP%</th><th class="n espn">${esc(pollLabel)} now</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
+// Combine the possible opponents from each branch using the selected win-probability source.
+function bracketWinOdds(bracket) {
+  const winners = {};
+  for (const { id, a, b, home } of Object.values(bracket)) {
+    const [left, right] = BRACKET_FEEDERS[id] || [];
+    const sideA = left ? winners[left] : { [a]: 1 };
+    const sideB = right ? winners[right] : { [b]: 1 };
+    const odds = winners[id] = {};
+    for (const [teamA, chanceA] of Object.entries(sideA)) {
+      for (const [teamB, chanceB] of Object.entries(sideB)) {
+        const matchup = chanceA * chanceB;
+        const winA = pWin(teamA, teamB, home ? HFA : 0);
+        odds[teamA] = (odds[teamA] || 0) + matchup * winA;
+        odds[teamB] = (odds[teamB] || 0) + matchup * (1 - winA);
+      }
+    }
+  }
+  return winners;
+}
+
+const PATH_PROMPT = 'Hover over or focus a team to see its chances of advancing.';
+function bindBracketPaths(bracket) {
+  const odds = bracketWinOdds(P.bracket);
+  const summary = document.getElementById('path-summary');
+  const overlay = bracket.querySelector('.bracket-path');
+  const title = bracket.querySelector('.title-odds');
+  const cards = new Map([...bracket.querySelectorAll('[data-match]')].map(card => [card.dataset.match, card]));
+  let hovered = null, focused = null;
+
+  const draw = () => {
+    const team = hovered || focused;
+    const route = team ? Object.keys(P.bracket).filter(id => Object.hasOwn(odds[id], team)) : [];
+    const chance = id => odds[id][team];
+    const origin = bracket.getBoundingClientRect();
+    overlay.replaceChildren();
+    for (const [id, card] of cards) card.classList.toggle('on-path', route.includes(id));
+    title.classList.toggle('active', route.length > 0);
+    if (!route.length) {
+      summary.textContent = PATH_PROMPT;
+      title.textContent = '';
+      return;
+    }
+
+    const labels = ['Reach quarterfinal', 'Reach semifinal', 'Reach title game', 'Win title'];
+    summary.innerHTML = `<b>${esc(T[team].name)}</b> · ${route.map(id =>
+      `${labels[P.bracket[id].round]} <b>${fmtPct(chance(id))}</b>`).join(' · ')}`;
+    title.textContent = `${fmtPct(chance('F'))} to win title`;
+
+    for (const [i, id] of route.entries()) {
+      const card = cards.get(id);
+      const from = card.getBoundingClientRect();
+      const next = route[i + 1];
+      const to = (next ? cards.get(next) : title).getBoundingClientRect();
+      const x1 = (next ? from.right : from.left + from.width / 2) - origin.left;
+      const x2 = (next ? to.left : to.left + to.width / 2) - origin.left;
+      const row = card.querySelector(`[data-v="${team}"]`)?.getBoundingClientRect() || from;
+      const y1 = (next ? row.top + row.height / 2 : from.bottom) - origin.top;
+      const y2 = (next ? to.top + to.height / 2 : to.top) - origin.top;
+      const middle = (x1 + x2) / 2;
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      line.setAttribute('d', next
+        ? `M ${x1} ${y1} C ${middle} ${y1}, ${middle} ${y2}, ${x2} ${y2}`
+        : `M ${x1} ${y1} L ${x2} ${y2}`);
+      line.setAttribute('stroke-width', 1.5 + 14 * chance(id));
+      overlay.append(line);
+    }
+  };
+
+  for (const button of bracket.querySelectorAll('[data-act="cfp"]')) {
+    button.addEventListener('pointerenter', () => { hovered = button.dataset.v; draw(); });
+    button.addEventListener('focus', () => { focused = button.dataset.v; draw(); });
+    button.addEventListener('blur', () => { focused = null; draw(); });
+  }
+  bracket.addEventListener('pointerleave', () => { hovered = null; draw(); });
+  // Recompute coordinates after a viewport resize while a path is visible.
+  bracket.redrawPath = () => { if (hovered || focused) draw(); };
+}
+window.addEventListener('resize', () => document.querySelector('.bracket')?.redrawPath());
+
 function renderPlayoff() {
   const seedOf = id => P.seeds.indexOf(id) + 1;
   const mu = g => {
@@ -1640,9 +1738,9 @@ function renderPlayoff() {
       return `<button class="side${picked ? ' picked' : proj ? ' proj' : ''}" type="button" data-act="cfp" data-g="${g.id}" data-v="${id}">
         <span class="sd">${seedOf(id)}</span>${chip(id)}<span class="nm">${esc(T[id].name)}<small>${recStr(P.rec[id])}</small></span><span class="p">${fmtPct(p)}</span></button>`;
     };
-    return `<div class="mu"><div class="lbl">${g.label}</div>${side(g.a, pa)}${side(g.b, 1 - pa)}</div>`;
+    return `<div class="mu" data-match="${g.id}"><div class="lbl">${g.label}</div>${side(g.a, pa)}${side(g.b, 1 - pa)}</div>`;
   };
-  const B = P.bracket, col = (title, ids) => `<div class="round"><h3>${title}</h3><div class="stack">${ids.map(k => mu(B[k])).join('')}</div></div>`;
+  const B = P.bracket, col = (title, ids) => `<div class="round"><h3>${title}</h3><div class="stack">${ids.length === 1 ? `<div>${mu(B.F)}<div class="title-odds" aria-hidden="true"></div></div>` : ids.map(k => mu(B[k])).join('')}</div></div>`;
   const champ = B.F.win;
   const order = officialField ? finalOrder : P.ranked;
   const rankOf = id => officialField ? officialField.ranks[id] : P.rk[id];
@@ -1652,7 +1750,9 @@ function renderPlayoff() {
   return `<h2>${officialField ? 'Official 2026–27 playoff bracket' : 'Your 12-team bracket'}</h2>
     ${officialField ? '<p class="lede"><a href="https://collegefootballplayoff.com/sports/2026/8/9/bracket-place-holder">Selection Day field and schedule</a>. Pick game winners to project a national champion.</p>' : ''}
     <p class="lede">Seeds 1–4 get byes and seeds 5–8 host first-round games on campus. Teams are seeded straight by ranking, and the four Power Four champions and the highest-ranked Group of Six team are guaranteed a spot (Notre Dame is in whenever it is ranked in the top 12). Tap a team to advance it.</p>
+    <p class="path-summary" id="path-summary" aria-live="polite">${PATH_PROMPT}</p>
     <div class="scroll"><div class="bracket">
+      <svg class="bracket-path" aria-hidden="true"></svg>
       ${col('First round', ['R1D', 'R1A', 'R1C', 'R1B'])}${col('Quarterfinals', ['QF1', 'QF4', 'QF2', 'QF3'])}${col('Semifinals', ['SF1', 'SF2'])}${col('National championship', ['F'])}
     </div></div>
     <div class="champ">${chip(champ)}<div><div class="k">Your national champion</div><div class="t">${esc(T[champ].name)} ${esc(T[champ].mascot)}</div></div></div>
@@ -2017,6 +2117,8 @@ function render() {
   const main = document.getElementById('main');
   const focusId = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
   main.innerHTML = f() + NOTE;
+  const bracket = main.querySelector('.bracket');
+  if (bracket) bindBracketPaths(bracket);
   if (focusId) { const el = document.getElementById(focusId); if (el) { el.focus(); if (el.type === 'search' && selStart != null) el.setSelectionRange(selStart, selStart); } }
 }
 function changed() { project(); save(); render(); scheduleOdds(); }
