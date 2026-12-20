@@ -6,6 +6,11 @@ on:
     # Game days: every 30 minutes from 11 a.m. to 3 a.m. Eastern (Saturday 15:00 UTC to Sunday 07:00 UTC)
     - cron: "*/30 15-23 * * 6"
     - cron: "*/30 0-7 * * 0"
+    # Playoff games on other days, through about 2 a.m. Eastern: quarterfinals Dec 30 and Jan 1, semifinals Jan 14
+    # and 15, title game Jan 25. Off the half hour, when GitHub's scheduler is less busy.
+    - cron: "12,42 0-6 31 12 *"
+    - cron: "12,42 17-23 1 1 *"
+    - cron: "12,42 0-6 2,15,16,26 1 *"
   workflow_dispatch:
 
 permissions:

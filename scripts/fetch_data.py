@@ -125,6 +125,43 @@ def fetch_week(week):
     return get(url).get("events", [])
 
 
+def cfp_round(headline):
+    """0 first round, 1 quarterfinal, 2 semifinal, 3 title game; None if it isn't a playoff game."""
+    h = headline.lower()
+    if "college football playoff" not in h:
+        return None
+    for i, key in enumerate(("first round", "quarterfinal", "semifinal", "national championship")):
+        if key in h:
+            return i
+    return None
+
+
+def fetch_cfp(members):
+    """The 12-team playoff's games. ESPN files them under the postseason (seasontype 3), so the regular-season
+    weeks never include them. Games whose teams aren't set yet are left out; the app works out those matchups."""
+    out = {}
+    for week in (1, 999):  # all bowls, then ESPN's playoff-only list
+        url = (f"{BASE}/site/v2/sports/football/college-football/scoreboard"
+               f"?groups=80&seasontype=3&week={week}&dates={SEASON}&limit=400")
+        for ev in get(url).get("events", []):
+            comp = ev["competitions"][0]
+            rnd = cfp_round(" ".join(n.get("headline", "") for n in comp.get("notes", [])))
+            c = {x["homeAway"]: x for x in comp["competitors"]}
+            h, a = c["home"]["team"]["id"], c["away"]["team"]["id"]
+            status = ev["status"]["type"]
+            if rnd is None or h not in members or a not in members or status["name"] in ("STATUS_CANCELED", "STATUS_POSTPONED"):
+                continue
+            g = {"id": ev["id"], "round": rnd, "date": ev["date"], "home": h, "away": a, "final": bool(status["completed"])}
+            if g["final"] or status["state"] == "in":
+                hs, as_ = int(c["home"].get("score") or 0), int(c["away"].get("score") or 0)
+                if g["final"]:
+                    g.update(hs=hs, **{"as": as_}, win=h if hs > as_ else a)
+                else:
+                    g.update(live=True, ls=[hs, as_])
+            out[g["id"]] = g
+    return sorted(out.values(), key=lambda g: (g["date"], g["id"]))
+
+
 def main():
     confs, members = fetch_conferences()
     teams, games, ccg = {}, [], {}
@@ -177,6 +214,9 @@ def main():
             games.append(g)
         print(f"week {week}: {len(games)} games so far")
 
+    cfp = fetch_cfp(members)
+    print(f"playoff: {len(cfp)} games set, {sum(g['final'] for g in cfp)} final")
+
     fpi = fetch_fpi()
     sag_hfa, sag, sag_through = fetch_sagarin()
     missing = []
@@ -200,7 +240,7 @@ def main():
         "season": SEASON,
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "ratings": {"sagHfa": sag_hfa, "fpiHfa": 2.5, "sagThrough": sag_through},
-        "polls": polls_with_fallback(), "ccg": ccg,
+        "polls": polls_with_fallback(), "ccg": ccg, "cfp": cfp,
         "conferences": confs, "teams": list(teams.values()),
         "games": sorted(games, key=lambda g: g["date"]),
     }
