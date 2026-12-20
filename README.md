@@ -41,7 +41,7 @@ python scripts/fetch_data.py
 
 This pulls the schedule, scores, conference lineups and FPI from ESPN, plus Sagarin's ratings, and rewrites `data/season.js`. The GitHub Action in `.github/workflows/update-data.yml` does this every morning, and every 30 minutes during Saturday games and on the playoff's other game days, and commits only when something changed. GitHub often starts scheduled runs late, sometimes by hours.
 
-Playoff games come from ESPN's postseason feed (`seasontype=3`) and are stored under `cfp`. The page matches them to bracket spots by the two teams. A finished game keeps its real score and winner, and picks, simulations and the scenario explorer can't change it. The update times for playoff days in the workflow are entered by hand, so change them each season.
+Playoff games come from ESPN's postseason feed (`seasontype=3`) and are stored under `cfp`. The page matches them to bracket spots by the two teams. A finished game keeps its real score and winner, and picks, simulations and the scenario explorer can't change it. While the page is open it also asks ESPN for playoff scores directly, every 30 seconds around a game and every 30 minutes otherwise, so a late run doesn't hold up the bracket. If ESPN can't be reached it keeps the scores it has. The update times for playoff days in the workflow are entered by hand, so change them each season.
 
 ## Hosting on GitHub Pages
 

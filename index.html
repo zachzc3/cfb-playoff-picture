@@ -320,6 +320,7 @@ th.espn { color: var(--muted); opacity: .8; }
 .mu { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .mu .lbl { font-family: var(--data); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; padding: 4px 8px 0; }
 .mu .side { border-radius: 0; grid-template-columns: 18px auto 1fr auto; padding: 6px 8px; }
+.mu .lbl .on { color: var(--pylon); }
 .mu .side.done { cursor: default; }
 .mu .side.done.proj .p { font-weight: 700; }
 .mu .sd { font-family: var(--data); font-weight: 700; color: var(--muted); font-size: 13px; text-align: right; }
@@ -401,7 +402,8 @@ const officialField = D.season === 2026 && finalPoll?.date?.slice(0, 10) === CFP
 // Real playoff games, looked up by the two teams (they can only meet once in the bracket)
 const cfpKey = (a, b) => [a, b].sort().join('-');
 const CFP_REAL = Object.fromEntries((officialField && D.cfp || []).map(g => [cfpKey(g.home, g.away), g]));
-const CFP_FINALS = Object.values(CFP_REAL).filter(g => g.final);
+const cfpFinals = () => Object.values(CFP_REAL).filter(g => g.final);
+const LIVE = { at: 0, failed: false }; // when the page last got scores from ESPN itself
 const CONF = Object.fromEntries(D.conferences.map(c => [c.id, c]));
 const IND = '18';
 const FBS = D.teams.map(t => t.id);
@@ -904,7 +906,7 @@ function playBracket(seeds, mode, rng) {
     const real = officialField && seeds === officialField.seeds ? CFP_REAL[cfpKey(a, b)] : null;
     const pts = (h, v) => ({ [real.home]: h, [real.away]: v });
     const win = real?.final ? real.win : decide(a, b, home ? HFA : 0, S.cfp[id], mode, rng);
-    return games[id] = { id, round, label, a, b, win, home, final: real?.final ? pts(real.hs, real.as) : null, live: real?.live ? pts(...real.ls) : null };
+    return games[id] = { id, round, label, a, b, win, home, final: real?.final ? pts(real.hs, real.as) : null, live: real?.live ? pts(...real.ls) : null, clock: real?.clock };
   };
   play('R1A', 0, 'Dec 19 · 3:30 PM ET · Austin', s(5), s(12), true);
   play('R1B', 0, 'Dec 19 · Noon ET · Knoxville', s(6), s(11), true);
@@ -1110,9 +1112,9 @@ function renderTally() {
   const champ = P.bracket.F.win;
   const cfpLeft = BRACKET_ORDER.filter(k => !P.bracket[k].final).length;
   const toPlay = officialField && !left ? (cfpLeft ? `${cfpLeft} playoff game${cfpLeft > 1 ? 's' : ''} left` : 'season complete') : `${left} games left to call`;
-  document.getElementById('sub').textContent = `${D.season} FBS season · results through ${new Date(D.updated.replace(' UTC', 'Z').replace(' ', 'T')).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${toPlay}`;
+  document.getElementById('sub').textContent = `${D.season} FBS season · results through ${new Date(LIVE.at || D.updated.replace(' UTC', 'Z').replace(' ', 'T')).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${toPlay}`;
   document.getElementById('tally').innerHTML =
-    `<div><b>${fin + CFP_FINALS.length}</b><span>Final</span></div><div><b>${Object.keys(S.picks).length}</b><span>Your picks</span></div>` +
+    `<div><b>${fin + cfpFinals().length}</b><span>Final</span></div><div><b>${Object.keys(S.picks).length}</b><span>Your picks</span></div>` +
     `<div><b>${esc(T[champ].abbr)}</b><span>Your champ</span></div>`;
   const n = Object.keys(S.picks).length;
   document.getElementById('pickcount').textContent = n ? `Unpicked games go to the favorite.` : `Every unplayed game is set to the favorite. Tap a team to pick an upset.`;
@@ -1867,13 +1869,13 @@ function renderPlayoff() {
   const mu = g => {
     const pa = pWin(g.a, g.b, g.home ? HFA : 0);
     // Records include finished playoff games
-    const wl = id => { const gs = CFP_FINALS.filter(x => x.home === id || x.away === id), w = gs.filter(x => x.win === id).length, r = P.rec[id]; return recStr({ ...r, w: r.w + w, l: r.l + gs.length - w }); };
+    const wl = id => { const gs = cfpFinals().filter(x => x.home === id || x.away === id), w = gs.filter(x => x.win === id).length, r = P.rec[id]; return recStr({ ...r, w: r.w + w, l: r.l + gs.length - w }); };
     const side = (id, p) => {
       const picked = !g.final && S.cfp[g.id] === id, proj = g.final ? g.win === id : !picked && g.win === id && !(S.cfp[g.id] === g.a || S.cfp[g.id] === g.b);
       return `<button class="side${picked ? ' picked' : proj ? ' proj' : ''}${g.final ? ' done' : ''}" type="button"${g.final ? ' aria-disabled="true"' : ''} data-act="cfp" data-g="${g.id}" data-v="${id}">
-        <span class="sd">${seedOf(id)}</span>${chip(id)}<span class="nm">${esc(T[id].name)}<small>${wl(id)}</small></span><span class="p">${g.final ? g.final[id] : fmtPct(p)}</span></button>`;
+        <span class="sd">${seedOf(id)}</span>${chip(id)}<span class="nm">${esc(T[id].name)}<small>${wl(id)}</small></span><span class="p">${g.final ? g.final[id] : g.live ? `<b>${g.live[id]}</b>` : fmtPct(p)}</span></button>`;
     };
-    return `<div class="mu" data-match="${g.id}"><div class="lbl">${g.final ? `<b>Final</b> · ${g.label.replace(/ · [^·]* ET/, '')}` : g.live ? `<b>Live · ${esc(T[g.a].abbr)} ${g.live[g.a]}, ${esc(T[g.b].abbr)} ${g.live[g.b]}</b>` : g.label}</div>${side(g.a, pa)}${side(g.b, 1 - pa)}</div>`;
+    return `<div class="mu" data-match="${g.id}"><div class="lbl">${g.final ? `<b>Final</b> · ${g.label.replace(/ · [^·]* ET/, '')}` : g.live ? `<b class="on">Live${g.clock ? ' · ' + esc(g.clock) : ''}</b> · Pregame ${esc(T[pa >= 0.5 ? g.a : g.b].abbr)} ${fmtPct(Math.max(pa, 1 - pa))}` : g.label}</div>${side(g.a, pa)}${side(g.b, 1 - pa)}</div>`;
   };
   const B = P.bracket, col = (title, ids) => `<div class="round"><h3>${title}</h3><div class="stack">${ids.length === 1 ? `<div>${mu(B.F)}<div class="title-odds" aria-hidden="true"></div></div>` : ids.map(k => mu(B[k])).join('')}</div></div>`;
   const champ = B.F.win;
@@ -1885,6 +1887,7 @@ function renderPlayoff() {
   return `<h2>${officialField ? 'Official 2026–27 playoff bracket' : 'Your 12-team bracket'}</h2>
     ${officialField ? '<p class="lede"><a href="https://collegefootballplayoff.com/sports/2026/8/9/bracket-place-holder">Selection Day field and schedule</a>. Pick game winners to project a national champion.</p>' : ''}
     <p class="lede">Seeds 1–4 get byes and seeds 5–8 host first-round games on campus. Teams are seeded straight by ranking, and the four Power Four champions and the highest-ranked Group of Six team are guaranteed a spot (Notre Dame is in whenever it is ranked in the top 12). Tap a team to advance it.</p>
+    <p class="hint" id="cfp-live">${liveNote()}</p>
     <p class="path-summary" id="path-summary" aria-live="polite">${PATH_PROMPT}</p>
     <div class="scroll"><div class="bracket">
       <svg class="bracket-path" aria-hidden="true"></svg>
@@ -2254,7 +2257,11 @@ function render() {
   const focusId = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
   const hoveredTeam = main.querySelector('.bracket [data-act="cfp"]:hover')?.dataset.v;
   const focusedPick = document.activeElement?.closest('.bracket [data-act="cfp"]')?.dataset;
+  // Redrawing the same tab keeps wide tables and the bracket scrolled where they were
+  const at = main.dataset.tab === S.tab ? [...main.querySelectorAll('.scroll')].map(el => el.scrollLeft) : [];
   main.innerHTML = f() + NOTE;
+  main.dataset.tab = S.tab;
+  main.querySelectorAll('.scroll').forEach((el, i) => { if (at[i]) el.scrollLeft = at[i]; });
   const bracket = main.querySelector('.bracket');
   if (bracket) {
     bindBracketPaths(bracket, hoveredTeam);
@@ -2334,7 +2341,84 @@ document.addEventListener('input', e => {
   if (e.target.id === 'f-w') { S.w = +e.target.value; project(); save(); render(); scheduleOdds(); }
 });
 
+// ---------- live playoff scores ----------
+// The data file only updates when GitHub's scheduled job runs, which can be hours late, so the page also asks ESPN
+// for the playoff games itself: every 30 seconds around a game, every 30 minutes otherwise, and not in a hidden tab.
+const LIVE_URL = `https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?groups=80&seasontype=3&week=999&dates=${D.season}&limit=400`;
+const LIVE_EVERY = 30e3, IDLE_EVERY = 30 * 60e3;
+let liveTried = 0, liveBusy = false;
+// Same rules as fetch_cfp in scripts/fetch_data.py: playoff games whose two teams are set
+function parseLive(events) {
+  const out = [];
+  for (const ev of events || []) {
+    const c = ev.competitions?.[0], st = ev.status?.type;
+    if (!c || !st || !(c.notes || []).some(n => /college football playoff/i.test(n.headline || ''))) continue;
+    const h = c.competitors.find(x => x.homeAway === 'home'), a = c.competitors.find(x => x.homeAway === 'away');
+    if (!T[h?.team.id] || !T[a?.team.id] || ['STATUS_CANCELED', 'STATUS_POSTPONED'].includes(st.name)) continue;
+    const g = { id: ev.id, date: ev.date, home: h.team.id, away: a.team.id, final: !!st.completed };
+    const hs = parseInt(h.score, 10), as = parseInt(a.score, 10);
+    if (g.final) {
+      if (!(hs >= 0 && as >= 0) || hs === as) continue; // a finished game needs a real score
+      Object.assign(g, { hs, as, win: hs > as ? g.home : g.away });
+    } else if (st.state === 'in') Object.assign(g, { live: true, ls: [hs || 0, as || 0], clock: st.shortDetail || '' });
+    out.push(g);
+  }
+  return out;
+}
+const cfpSig = g => g ? JSON.stringify([g.date, g.final, g.hs, g.as, g.live, g.ls, g.clock]) : '';
+// Merge fresh games in. Returns 'final' when a game finished, 'score' for any other change, or null.
+function mergeLive(games) {
+  let change = null;
+  for (const g of games) {
+    const k = cfpKey(g.home, g.away), old = CFP_REAL[k];
+    if (old && (old.final && !g.final || old.live && !g.live && !g.final)) continue; // an older copy of the feed
+    if (cfpSig(old) === cfpSig(g)) continue;
+    change = g.final || change === 'final' ? 'final' : 'score';
+    CFP_REAL[k] = g;
+  }
+  return change;
+}
+function applyLive(games) {
+  // Scenario picks are stored in order of the games left, so keep each one with its game when a game finishes
+  const left = () => SCENARIO_ORDER.filter(id => !P.bracket[id].final);
+  const chosen = Object.fromEntries(left().map((id, i) => [id, scenarioWinners[i]]));
+  const change = mergeLive(games);
+  if (!change) return;
+  project();
+  const keep = left().map(id => chosen[id]), end = keep.findIndex(v => !v);
+  scenarioWinners.splice(0, scenarioWinners.length, ...(end < 0 ? keep : keep.slice(0, end)));
+  if (change === 'final') scheduleOdds();
+  if (S.tab !== 'playoff' && change !== 'final') return renderTally();
+  render();
+}
+const nearGame = now => Object.values(CFP_REAL).some(g => !g.final && now > Date.parse(g.date) - 5 * 60e3 && now < Date.parse(g.date) + 8 * 3600e3);
+function liveNote() {
+  if (!nearGame(Date.now())) return '';
+  if (LIVE.failed) return "Couldn't reach ESPN for live scores, so a score here may be out of date. Trying again shortly.";
+  return LIVE.at ? `Live scores from ESPN, checked ${new Date(LIVE.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}. Win chances are from before kickoff.` : '';
+}
+async function liveTick() {
+  const now = Date.now();
+  if (!officialField || liveBusy || document.hidden || P.bracket.F.final) return;
+  if (now - liveTried < (nearGame(now) ? LIVE_EVERY : IDLE_EVERY) - 1000) return;
+  liveBusy = true; liveTried = now;
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 15e3);
+  try {
+    const r = await fetch(LIVE_URL, { signal: stop.signal });
+    if (!r.ok) throw new Error(r.status);
+    const games = parseLive((await r.json()).events);
+    if (!games.length) throw new Error('no playoff games');
+    LIVE.at = Date.now(); LIVE.failed = false;
+    applyLive(games);
+  } catch (e) { LIVE.failed = true; } // keep the last scores
+  clearTimeout(timer); liveBusy = false;
+  const note = document.getElementById('cfp-live');
+  if (note) note.textContent = liveNote();
+}
+
 project(); render(); runOdds();
+liveTick(); setInterval(liveTick, LIVE_EVERY);
+document.addEventListener('visibilitychange', liveTick);
 </script>
 </body>
 </html>
