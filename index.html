@@ -339,6 +339,8 @@ th.espn { color: var(--muted); opacity: .8; }
 .note { font-size: 13px; color: var(--muted); max-width: 72ch; margin-top: 18px; }
 @media (prefers-reduced-motion: reduce) { .progress b { transition: none; } }
 @media (max-width: 560px) { .tally b { font-size: 21px; } .hide-sm { display: none; } }
+/* iPhones zoom the page when a field under 16px gets focus */
+@media(pointer:coarse){input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=button],[type=submit]),select,textarea{font-size:16px!important}}
 </style>
 <meta name="description" content="Pick the remaining 2026 college football games and project standings, title games, rankings and the 12-team playoff, with live scores and playoff odds.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231d7a3e'/><text x='16' y='22.5' font-family='Arial,sans-serif' font-size='18' font-weight='800' text-anchor='middle' fill='%23fff'>Pp</text></svg>">
