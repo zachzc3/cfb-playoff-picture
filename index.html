@@ -590,7 +590,7 @@ const approx = (name, about) => ({ name, about: about + STAND_IN, approx: true, 
 const SPORTSOURCE = approx('SportSource rating', 'Higher SportSource Analytics team Rating Score after the regular season.');
 const SSR = approx('SportSource Team Success Ranking', 'Better SportSource Analytics Team Success Ranking after the regular season.');
 const cfpOrComputers = list => approx('CFP ranking or computer composite', `A tied team ranked in the latest CFP rankings goes ahead if it wins its last regular-season game, the higher-ranked one if more than one does. Otherwise the best average of selected computer rankings (${list}) decides.`);
-const last = name => ({ name, about: 'Last resort. It never comes up here because ratings always differ.', fn: zeros });
+const last = name => ({ name, about: 'Last resort. It rarely comes up here, only when two teams\' ratings match exactly.', fn: (rec, grp) => zeros(grp) });
 const OVERALL = overall('Overall record', 'Winning percentage in all games.');
 const OVERALL_FCS1 = overall('Overall record', 'Winning percentage in all games, counting at most one win over an FCS team.', { fcs1: true });
 const VS_FBS = overall('Record vs. FBS', 'Winning percentage in all games against FBS teams.', { fbs: true });
